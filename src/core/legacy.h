@@ -1,8 +1,9 @@
 #pragma once
 #include "pt3.h"
+#include "tracker.h"
 namespace ay {
 // Native ports of AY_Emul's PT2 and STC players; see THIRD_PARTY.md.
-struct Legacy {
+struct Legacy : Tracker {
   struct Channel {
     size_t address = 0, sample = 0, ornament = 0;
     uint16_t tone = 0;
@@ -15,9 +16,6 @@ struct Legacy {
   };
   std::vector<uint8_t> data;
   std::array<Channel, 3> channels;
-  std::array<uint8_t, 14> regs{};
-  std::vector<std::pair<int, int>> writes;
-  Song song;
   bool stc = false;
   int delay = 0, counter = 1, position = 0, positions = 0, transpose = 0;
   explicit Legacy(std::vector<uint8_t>, bool soundTracker);
@@ -28,12 +26,10 @@ struct Legacy {
   void ornament(Channel &, int);
   void interpret(Channel &);
   void change(Channel &, uint8_t &);
-  bool frame();
-  uint64_t duration(uint64_t budget = 3000000) const;
-  void write(int r, int v) {
-    regs.at(r) = uint8_t(v);
-    writes.emplace_back(r, uint8_t(v));
+  std::unique_ptr<Tracker> clone() const override {
+    return std::make_unique<Legacy>(*this);
   }
+  bool frame() override;
 };
 void convertToPt3(const std::filesystem::path &, const std::filesystem::path &);
 } // namespace ay

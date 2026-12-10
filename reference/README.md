@@ -19,8 +19,9 @@ compiled adapters. Regeneration is an explicit diagnostic operation, not part
 of CI or a normal build. Do not replace fixture expectations with C++ engine
 output.
 
-PT2/STC diagnostics use the same chip, mixer and filter adapter plus unchanged
-legacy player, initialization and duration routines from `Players.pas`:
+Diagnostics for PT2, STC and the other native tracker formats use the same
+chip, mixer and filter adapter plus each format's unchanged player,
+initialization, loader and duration routines from `Players.pas`:
 
 ```sh
 python3 tools/build_legacy_oracle.py --compiler fpc

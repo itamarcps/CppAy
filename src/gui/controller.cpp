@@ -1,4 +1,5 @@
 #include "controller.h"
+#include "tracker.h"
 #include <QApplication>
 #include <QAudioDevice>
 #include <QtAudio>
@@ -35,6 +36,20 @@ std::filesystem::path nativePath(const QString &s) {
 #else
   return std::filesystem::path(s.toStdString());
 #endif
+}
+// Name filters for every playable extension, in both cases.
+QStringList musicPatterns() {
+  QStringList list;
+  auto add = [&](const std::string &e) {
+    auto s = "*" + QString::fromStdString(e);
+    list << s << s.toUpper();
+  };
+  add(".pt3");
+  for (const auto &e : ay::trackerExtensions())
+    add(e);
+  add(".psg");
+  add(".ym");
+  return list;
 }
 } // namespace
 Controller::Controller(QObject *parent, bool restorePlayback, const QString &sessionPath)
@@ -362,9 +377,8 @@ void Controller::startImport() {
     QList<PlaylistEntry> entries;
     QSet<QString> seen;
     for (const auto &folder : folders) {
-      QDirIterator it(folder,
-                      {"*.pt3", "*.PT3", "*.pt2", "*.PT2", "*.stc", "*.STC", "*.psg", "*.PSG", "*.ym", "*.YM"},
-                      QDir::Files, QDirIterator::Subdirectories);
+      QDirIterator it(folder, musicPatterns(), QDir::Files,
+                      QDirIterator::Subdirectories);
       while (it.hasNext()) {
         if (job->cancel.load())
           return entries;
@@ -485,7 +499,7 @@ void Controller::browse(const QString &purpose) {
     dialog->setWindowTitle("Add music to playlist");
     dialog->setFileMode(QFileDialog::ExistingFiles);
     dialog->setNameFilters(
-        {"AY modules / logs (*.pt3 *.PT3 *.pt2 *.PT2 *.stc *.STC *.psg *.PSG *.ym *.YM)",
+        {"AY modules / logs (" + musicPatterns().join(' ') + ")",
          "Playlists (*.m3u *.m3u8)", "All files (*)"});
   } else if (purpose == "folder" || purpose == "batch") {
     dialog->setWindowTitle(purpose == "folder"

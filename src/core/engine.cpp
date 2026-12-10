@@ -369,7 +369,7 @@ struct StreamRenderer::Impl {
   Profile profile;
   Song song;
   std::unique_ptr<Pt3> player, second;
-  std::unique_ptr<Legacy> legacy;
+  std::unique_ptr<Tracker> tracker;
   std::shared_ptr<const LogDecoder> log;
   std::unique_ptr<Synth> synth;
   uint64_t interrupt = 0, framePosition = 0, frames = 0;
@@ -407,10 +407,9 @@ struct StreamRenderer::Impl {
         player->allowPatternLoop = second->allowPatternLoop = true;
         song.format = "PT3.7 TurboSound";
       }
-    } else if (extension == ".pt2" || extension == ".stc") {
-      legacy = std::make_unique<Legacy>(data, extension == ".stc");
-      song = legacy->song;
-      song.interrupts = legacy->duration(
+    } else if ((tracker = openTracker(data, extension))) {
+      song = tracker->song;
+      song.interrupts = tracker->duration(
           uint64_t(profile.interruptHz * profile.maxSeconds) + 1);
       if (song.title.empty())
         song.title = path.stem().string();
@@ -433,8 +432,8 @@ struct StreamRenderer::Impl {
         frames(other.frames), ticks(other.ticks), chipCount(other.chipCount),
         trace(other.trace), capture(other.capture), pending(other.pending),
         offset(other.offset) {
-    if (other.legacy)
-      legacy = std::make_unique<Legacy>(*other.legacy);
+    if (other.tracker)
+      tracker = other.tracker->clone();
     if (other.player)
       player = std::make_unique<Pt3>(*other.player);
     if (other.second)
@@ -467,10 +466,13 @@ struct StreamRenderer::Impl {
       apply(player->writes, 0);
       if (second)
         apply(second->writes, 1);
-    } else if (legacy) {
-      if (!legacy->frame())
+    } else if (tracker) {
+      if (!tracker->frame())
         throw std::runtime_error("Tracker ended before duration scan");
-      apply(legacy->writes, 0);
+      apply(tracker->writes, 0);
+      for (int c = 0; c < 3; ++c)
+        if (tracker->restart[c])
+          synth->chips[0].count[c] = 0xfffe;
     } else
       apply(log->frames[interrupt], 0);
     synth->ticks(ticks, pending.pcm, capture ? &pending.voices : nullptr,

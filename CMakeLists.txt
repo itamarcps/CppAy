@@ -17,7 +17,9 @@ if(AYPLAYER_SANITIZERS AND NOT MSVC)
  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
  add_link_options(-fsanitize=address,undefined)
 endif()
-add_library(aycore src/core/engine.cpp src/core/pt3.cpp src/core/logs.cpp src/core/legacy.cpp)
+add_library(aycore src/core/engine.cpp src/core/pt3.cpp src/core/logs.cpp src/core/legacy.cpp
+ src/core/asc.cpp src/core/stp.cpp src/core/sqt.cpp src/core/psc.cpp src/core/pt1.cpp
+ src/core/ftc.cpp src/core/fls.cpp src/core/gtr.cpp src/core/fxm.cpp src/core/psm.cpp)
 target_include_directories(aycore PUBLIC src/core)
 target_compile_definitions(aycore PUBLIC CPPAY_VERSION="${CPPAY_RELEASE_VERSION}")
 if(NOT MSVC)
@@ -64,7 +66,8 @@ if(BUILD_TESTING)
  add_test(NAME legacy_format_behavior COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_legacy.py $<TARGET_FILE:aytool>)
  add_executable(legacy_tests tests/legacy_tests.cpp)
  target_link_libraries(legacy_tests PRIVATE aycore)
- add_test(NAME legacy_streaming_behavior COMMAND legacy_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy/effects.pt2 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy/loops.stc)
+ add_test(NAME legacy_streaming_behavior COMMAND legacy_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy/effects.pt2 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy/loops.stc ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/fold.asc ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/release.as0 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/tilt.stp ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/echo.sqt ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/relay.psc ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/orbit.psc ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/narrow.pt1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/isobath.ftc ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/reed.fls ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/steps.gtr ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/lantern.fxm ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/contours.psm ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/reprise.psm ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trackers/phase-pulse.ftc)
+ add_test(NAME tracker_format_behavior COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_trackers.py $<TARGET_FILE:aytool>)
  # This render checks integration consistency, not independent engine accuracy.
  # Immutable source-oracle fixtures are tested separately below.
  add_test(NAME integration_prepare COMMAND ${CMAKE_COMMAND} -E rm -f ${INTEGRATION_WAV})

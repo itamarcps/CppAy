@@ -3,6 +3,16 @@
  <mime-type type="audio/x-pt3"><comment>ProTracker 3 module</comment><glob pattern="*.pt3"/></mime-type>
  <mime-type type="audio/x-pt2"><comment>ProTracker 2 module</comment><glob pattern="*.pt2"/></mime-type>
  <mime-type type="audio/x-stc"><comment>Sound Tracker compiled module</comment><glob pattern="*.stc"/></mime-type>
+ <mime-type type="audio/x-pt1"><comment>Pro Tracker 1 module</comment><glob pattern="*.pt1"/></mime-type>
+ <mime-type type="audio/x-stp"><comment>Sound Tracker Pro module</comment><glob pattern="*.stp"/></mime-type>
+ <mime-type type="audio/x-asc"><comment>ASC Sound Master module</comment><glob pattern="*.asc"/><glob pattern="*.as0"/></mime-type>
+ <mime-type type="audio/x-sqt"><comment>SQ-Tracker module</comment><glob pattern="*.sqt"/></mime-type>
+ <mime-type type="audio/x-psc"><comment>Pro Sound Creator module</comment><glob pattern="*.psc"/></mime-type>
+ <mime-type type="audio/x-ftc"><comment>Fast Tracker module</comment><glob pattern="*.ftc"/></mime-type>
+ <mime-type type="audio/x-fls"><comment>Flash Tracker module</comment><glob pattern="*.fls"/></mime-type>
+ <mime-type type="audio/x-gtr"><comment>Global Tracker module</comment><glob pattern="*.gtr"/></mime-type>
+ <mime-type type="audio/x-fxm"><comment>Fuxoft AY Language module</comment><glob pattern="*.fxm"/></mime-type>
+ <mime-type type="audio/x-psm"><comment>Pro Sound Maker module</comment><glob pattern="*.psm"/></mime-type>
  <mime-type type="audio/x-psg"><comment>AY register log</comment><glob pattern="*.psg"/></mime-type>
  <mime-type type="audio/x-ym3"><comment>YM register log</comment><glob pattern="*.ym"/></mime-type>
 </mime-info>

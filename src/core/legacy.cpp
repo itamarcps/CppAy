@@ -7,25 +7,6 @@
 #include <fstream>
 #include <map>
 namespace ay {
-namespace {
-constexpr std::array<int, 96> stNotes = {
-    0xef8, 0xe10, 0xd60, 0xc80, 0xbd8, 0xb28, 0xa88, 0x9f0, 0x960, 0x8e0, 0x858,
-    0x7e0, 0x77c, 0x708, 0x6b0, 0x640, 0x5ec, 0x594, 0x544, 0x4f8, 0x4b0, 0x470,
-    0x42c, 0x3f0, 0x3be, 0x384, 0x358, 0x320, 0x2f6, 0x2ca, 0x2a2, 0x27c, 0x258,
-    0x238, 0x216, 0x1f8, 0x1df, 0x1c2, 0x1ac, 0x190, 0x17b, 0x165, 0x151, 0x13e,
-    0x12c, 0x11c, 0x10b, 0xfc,  0xef,  0xe1,  0xd6,  0xc8,  0xbd,  0xb2,  0xa8,
-    0x9f,  0x96,  0x8e,  0x85,  0x7e,  0x77,  0x70,  0x6b,  0x64,  0x5e,  0x59,
-    0x54,  0x4f,  0x4b,  0x47,  0x42,  0x3f,  0x3b,  0x38,  0x35,  0x32,  0x2f,
-    0x2c,  0x2a,  0x27,  0x25,  0x23,  0x21,  0x1f,  0x1d,  0x1c,  0x1a,  0x19,
-    0x17,  0x16,  0x15,  0x13,  0x12,  0x11,  0x10,  0xf};
-std::string title(const std::vector<uint8_t> &d, size_t a, size_t n) {
-  std::string s(d.begin() + a, d.begin() + a + n);
-  s.resize(s.find('\0') == std::string::npos ? s.size() : s.find('\0'));
-  while (!s.empty() && s.back() == ' ')
-    s.pop_back();
-  return s;
-}
-} // namespace
 int Legacy::byte(size_t p) const {
   if (p >= data.size())
     throw std::runtime_error(song.format + " read outside module at " +
@@ -43,7 +24,7 @@ Legacy::Legacy(std::vector<uint8_t> d, bool soundTracker)
     throw std::runtime_error("Zero tracker tempo");
   if (stc) {
     positions = byte(word(1)) + 1;
-    song.title = title(data, 7, 18);
+    song.title = text(data, 7, 18);
     if (song.title.starts_with("SONG BY ST COMPILE"))
       song.title.clear();
     byte(word(1) + positions * 2);
@@ -54,7 +35,7 @@ Legacy::Legacy(std::vector<uint8_t> d, bool soundTracker)
     if (!positions || byte(2) >= positions)
       throw std::runtime_error("Invalid PT2 positions/loop");
     byte(131 + positions);
-    song.title = title(data, 101, 30);
+    song.title = text(data, 101, 30);
     for (auto &c : channels) {
       sample(c, 1);
       ornament(c, 0);
@@ -324,14 +305,55 @@ bool Legacy::frame() {
   ++song.interrupts;
   return true;
 }
-uint64_t Legacy::duration(uint64_t budget) const {
-  auto scan = *this;
+std::string text(const std::vector<uint8_t> &d, size_t p, size_t n) {
+  if (p > d.size() || n > d.size() - p)
+    throw std::runtime_error("Module text outside data");
+  std::string s(d.begin() + p, d.begin() + p + n);
+  s.resize(std::min(s.find('\0'), s.size()));
+  while (!s.empty() && s.back() == ' ')
+    s.pop_back();
+  return s;
+}
+uint64_t Tracker::duration(uint64_t budget) const {
+  auto scan = clone();
   uint64_t n = 0;
-  while (scan.frame()) {
+  while (scan->frame()) {
     if (++n >= budget)
       throw std::runtime_error("Tracker duration exceeds scan budget");
   }
   return n;
+}
+const std::vector<std::string> &trackerExtensions() {
+  static const std::vector<std::string> list = {
+      ".pt2", ".stc", ".asc", ".as0", ".stp", ".sqt", ".psc",
+      ".pt1", ".ftc", ".fls", ".gtr", ".fxm", ".psm"};
+  return list;
+}
+std::unique_ptr<Tracker> openTracker(std::vector<uint8_t> d,
+                                     const std::string &e) {
+  if (e == ".pt2" || e == ".stc")
+    return std::make_unique<Legacy>(std::move(d), e == ".stc");
+  if (e == ".asc" || e == ".as0")
+    return openAsc(std::move(d), e == ".as0");
+  if (e == ".stp")
+    return openStp(std::move(d));
+  if (e == ".sqt")
+    return openSqt(std::move(d));
+  if (e == ".psc")
+    return openPsc(std::move(d));
+  if (e == ".pt1")
+    return openPt1(std::move(d));
+  if (e == ".ftc")
+    return openFtc(std::move(d));
+  if (e == ".fls")
+    return openFls(std::move(d));
+  if (e == ".gtr")
+    return openGtr(std::move(d));
+  if (e == ".fxm")
+    return openFxm(std::move(d));
+  if (e == ".psm")
+    return openPsm(std::move(d));
+  return nullptr;
 }
 void convertToPt3(const std::filesystem::path &input,
                   const std::filesystem::path &output) {

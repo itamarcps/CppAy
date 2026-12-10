@@ -4,8 +4,8 @@
 #include <stdexcept>
 int main(int argc, char **argv) {
   try {
-    if (argc != 3)
-      throw std::runtime_error("Two fixtures required");
+    if (argc < 3)
+      throw std::runtime_error("Fixtures required");
     for (int i = 1; i < argc; ++i) {
       auto canonical = ay::renderFile(argv[i], {}, {}, true);
       ay::StreamRenderer stream(argv[i], {}, true, true);

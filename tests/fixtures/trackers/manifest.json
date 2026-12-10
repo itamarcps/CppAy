@@ -1,0 +1,175 @@
+{
+  "reference": "Unchanged Players.pas tracker routines and shared AY_Emul 3.0 beta chip/filter via tools/build_legacy_oracle.py",
+  "source_sha256": "7397e55f76f1c2141044548b618359e9c73fcb07d852c02b950651c6a5fa7546",
+  "redistribution": "Original synthetic modules: MIT; AY_Emul-derived reference outputs retain reference/AY_EMUL_NOTICE.txt",
+  "fixtures": [
+    {
+      "input": "fold.asc",
+      "pcm": "fold.asc.pcm",
+      "events": "fold.asc.jsonl",
+      "sha256": {
+        "fold.asc": "53cfb9c269e67283ff2aebad2fa5f7ba443e553b61aeeb8f2660f76cedacb8e1",
+        "fold.asc.pcm": "cb6f9b0927164fd8f30361f7316e2b011d49a1943caec43d0675b2d771c9cfbe",
+        "fold.asc.jsonl": "3f5d5faa61ec4e180c6a15419b6d3b85196d6febd8fcc205b8d1f89231ec0bf2"
+      },
+      "frames": 23042
+    },
+    {
+      "input": "release.as0",
+      "pcm": "release.as0.pcm",
+      "events": "release.as0.jsonl",
+      "sha256": {
+        "release.as0": "3958cbffc302c3f6098b28a879862fbfe169089b56adfd7f084009a5283aebfd",
+        "release.as0.pcm": "b82755ce9eea8b11ede78103f791d170d0d3d97435bedd91c9e3c6f8e8f5762d",
+        "release.as0.jsonl": "60c0344d51cc066c7ce4160c01677dd4b8a732972d3962ec17c62c6b11c7134f"
+      },
+      "frames": 19201
+    },
+    {
+      "input": "tilt.stp",
+      "pcm": "tilt.stp.pcm",
+      "events": "tilt.stp.jsonl",
+      "sha256": {
+        "tilt.stp": "542c3500474f931efd5eca12de39e529cbf12fb2e12b69616d0e1a6491bd6734",
+        "tilt.stp.pcm": "567b987d9854c83108d97b1191115af1e81223280f4112039a39bdcc44916241",
+        "tilt.stp.jsonl": "bfaea2674272f050204023a5516c2a0a7658591f1fb7649ff067666f8aa222a5"
+      },
+      "frames": 23042
+    },
+    {
+      "input": "echo.sqt",
+      "pcm": "echo.sqt.pcm",
+      "events": "echo.sqt.jsonl",
+      "sha256": {
+        "echo.sqt": "75006e0b155585790370f7e22fb7b2957c460464345abb10316da918e5255f11",
+        "echo.sqt.pcm": "2bc011643aea3b8409e77f30811483d6750237fba51c84e30e302607081fdd29",
+        "echo.sqt.jsonl": "fd65ed797f308f7bc7d45b41dfe150aef75ec84c814394e125ac02ce6898dfbc"
+      },
+      "frames": 97930
+    },
+    {
+      "input": "relay.psc",
+      "pcm": "relay.psc.pcm",
+      "events": "relay.psc.jsonl",
+      "sha256": {
+        "relay.psc": "215f76ce7165a5b626f3b7117ec31751d13f1bf5b59689712783848a822284fa",
+        "relay.psc.pcm": "a37ff9d824e75f142df2f3558e0ea89f7868a286a665c09c84e1967f71fd19ec",
+        "relay.psc.jsonl": "b026d4c74764dab0e95393819cf726be2074729e5b878e4c3ca75bce5c970de8"
+      },
+      "frames": 24962
+    },
+    {
+      "input": "orbit.psc",
+      "pcm": "orbit.psc.pcm",
+      "events": "orbit.psc.jsonl",
+      "sha256": {
+        "orbit.psc": "d73d9e18dd80d91d2b76cbb57b33e93ed23b2ce9909b7acac10993ba62ebcf29",
+        "orbit.psc.pcm": "d689fdb4040f9d32136ff6b07da5efa6399d220733dfc53dfc190224d760b81f",
+        "orbit.psc.jsonl": "07b2960636c6dbaab5fda9bf0b9dd0aa2c3f411897deb052a2571e92151284d8"
+      },
+      "frames": 34563
+    },
+    {
+      "input": "narrow.pt1",
+      "pcm": "narrow.pt1.pcm",
+      "events": "narrow.pt1.jsonl",
+      "sha256": {
+        "narrow.pt1": "b6dbb497fe188c2f34bd0577249839931731063dd0da3ab0818a67a93c70263a",
+        "narrow.pt1.pcm": "4a3cbf8debc292a884ac9ae3c1e940a1e0229697a1df79dd0ff0f2a25e1e058a",
+        "narrow.pt1.jsonl": "4a04ac8c25cc480ff5def0da86465998106687a3b3a56e5e359a8e4cb0ca645c"
+      },
+      "frames": 36483
+    },
+    {
+      "input": "isobath.ftc",
+      "pcm": "isobath.ftc.pcm",
+      "events": "isobath.ftc.jsonl",
+      "sha256": {
+        "isobath.ftc": "6cfdae4b87dca5b36810d16d79bea7681cdb5d85c2ea1de5fa42bd8011e138e0",
+        "isobath.ftc.pcm": "5279c64a08612c0ef0c2d4df6b9cc4576a5e8f7ea8eaa7dd1ae146b53cc6225b",
+        "isobath.ftc.jsonl": "510c4e78eb377c1988f769aba8fc965025f2dbc1c0cc11f220f4a9dd4965049d"
+      },
+      "frames": 24002
+    },
+    {
+      "input": "reed.fls",
+      "pcm": "reed.fls.pcm",
+      "events": "reed.fls.jsonl",
+      "sha256": {
+        "reed.fls": "52d089bf25056357d8b72b47f5404560d40960f0f65b9374dabe2ed1786f0cbb",
+        "reed.fls.pcm": "4dfdd62fdb43bb69e2352305c567d2d1eb8897f10f8231b2a405daaf66f5787a",
+        "reed.fls.jsonl": "da308699a500d9435da8da446bfb761a0112606aae17cbaf4f01ce8663fa09fd"
+      },
+      "frames": 72968
+    },
+    {
+      "input": "steps.gtr",
+      "pcm": "steps.gtr.pcm",
+      "events": "steps.gtr.jsonl",
+      "sha256": {
+        "steps.gtr": "40b4ae50e8cf2790b3c7dcf581c743d45bb030145e34579c3db46a5cea2f8bb3",
+        "steps.gtr.pcm": "85395f2acdb0ccfdb10b34d0df54feab7814adb9e561132ad4987f22d59f6e63",
+        "steps.gtr.jsonl": "f55536b07b65f8fa9333c2b627023bbaa7f154f4189d6ce0ebf80128add13398"
+      },
+      "frames": 23042
+    },
+    {
+      "input": "lantern.fxm",
+      "pcm": "lantern.fxm.pcm",
+      "events": "lantern.fxm.jsonl",
+      "sha256": {
+        "lantern.fxm": "9e8d75a63bed8c50d58514cd210e41a968a754ed88de0adc616a95fd11b25238",
+        "lantern.fxm.pcm": "1c8ecdbff10b585607e5cfb95be4fa677b8a70702a45ad9ce82ae1e8ddddf508",
+        "lantern.fxm.jsonl": "d232db4cc31d43ca4608f4d7f6dc142cbae9f19bfbae5882059453546331b69d"
+      },
+      "frames": 12481
+    },
+    {
+      "input": "contours.psm",
+      "pcm": "contours.psm.pcm",
+      "events": "contours.psm.jsonl",
+      "sha256": {
+        "contours.psm": "85b2ea9cafa5c33b11a51c84dbaec0cbd5e3a6acb31a7a142b9b9630c897fd4d",
+        "contours.psm.pcm": "1dd10014ffb81270d5ec45da977df8e12974ac7d4a3e70916a54bf7334778363",
+        "contours.psm.jsonl": "4186be48b74a7f16f733d3d0c159fd9393b0ce28b42d2b1c42522d004b2a9cae"
+      },
+      "frames": 38404
+    },
+    {
+      "input": "reprise.psm",
+      "pcm": "reprise.psm.pcm",
+      "events": "reprise.psm.jsonl",
+      "sha256": {
+        "reprise.psm": "7a615dc9377c1683d97f9e3c67d49bb35d3f053bbe82f13f0d1652aee0e5b8b9",
+        "reprise.psm.pcm": "113110fdf2334e991035941e198644051eaa2adb88ac0bca940e26c4bf4beba0",
+        "reprise.psm.jsonl": "9182b0290e6fc5920651c7444e39df549ac8d46245c925b497120e58a82289b9"
+      },
+      "frames": 9600
+    },
+    {
+      "input": "phase-pulse.ftc",
+      "pcm": "phase-pulse.ftc.pcm",
+      "events": "phase-pulse.ftc.jsonl",
+      "sha256": {
+        "phase-pulse.ftc": "7c391e82e652ea7bef074709073052fc3ec107a28a2cb560e1973bff3b255858",
+        "phase-pulse.ftc.pcm": "18a7c2ca025bd653d27dae23c908b736b89a6e0d92c3959138fe7259b01381f4",
+        "phase-pulse.ftc.jsonl": "57d4613d1f3138806ce5d5e577029b131862eed40b1a8c36ea836eb501c21518"
+      },
+      "frames": 15361
+    }
+  ],
+  "reference_compiler": "Free Pascal 3.2.2, Linux x86-64",
+  "profile_manifest": "../fidelity-manifest.json",
+  "profile_version": "bulba-3.0-source-default-v1",
+  "pcm_format": {
+    "sample_rate_hz": 48000,
+    "precision_bits": 16,
+    "channels": 2,
+    "channel_order": [
+      "L",
+      "R"
+    ],
+    "encoding": "signed little-endian integer"
+  },
+  "reference_adapter_sha256": "9e611344b91d3a1e7c6a29d4ed5e7959f846fb3054e7c5a1f034fd00948646f8"
+}

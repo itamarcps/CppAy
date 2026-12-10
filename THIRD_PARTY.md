@@ -2,7 +2,8 @@
 
 ## AY_Emul source and ported routines
 
-PT2/PT3 and STC player behavior, note/volume tables, AY/YM synthesis, mixer and FIR are ported
+PT1, PT2, PT3, STC, STP, ASC, SQT, PSC, FTC, FLS, GTR, FXM and PSM player
+behavior, module loaders, duration scans, note/volume tables, AY/YM synthesis, mixer and FIR are ported
 from **Sergey Vladimirovich Bulba's AY_Emul 3.0 beta** source.
 Copyright (c) 1999–2024 S.V. Bulba.
 

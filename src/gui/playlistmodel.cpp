@@ -225,7 +225,8 @@ PlaylistEntry PlaylistModel::readMetadata(const QString &path,
     } catch (const std::exception &error) {
       e.metadataError = QString::fromUtf8(error.what());
     }
-  } else if (e.format == "PT2" || e.format == "STC") {
+  } else if (std::ranges::count(ay::trackerExtensions(),
+                                "." + e.format.toLower().toStdString())) {
     if (file.size() > 65536) {
       e.metadataError = "Tracker module exceeds 64 KiB";
       return e;
@@ -233,11 +234,19 @@ PlaylistEntry PlaylistModel::readMetadata(const QString &path,
     file.seek(0);
     auto bytes = file.readAll();
     try {
-      ay::Legacy player(std::vector<uint8_t>(bytes.begin(), bytes.end()),
-                        e.format == "STC");
-      if (!player.song.title.empty())
-        e.title = QString::fromLocal8Bit(player.song.title.c_str()).trimmed();
-      e.seconds = player.duration(
+      auto player =
+          ay::openTracker(std::vector<uint8_t>(bytes.begin(), bytes.end()),
+                          "." + e.format.toLower().toStdString());
+      auto text = [](const std::string &s) {
+        return QString::fromLocal8Bit(s.c_str()).trimmed();
+      };
+      if (!player->song.title.empty())
+        e.title = text(player->song.title);
+      if (!player->song.author.empty())
+        e.author = text(player->song.author);
+      if (!player->song.format.empty())
+        e.format = text(player->song.format);
+      e.seconds = player->duration(
                       uint64_t(profile.interruptHz * profile.maxSeconds) + 1) /
                   profile.interruptHz;
     } catch (const std::exception &error) {

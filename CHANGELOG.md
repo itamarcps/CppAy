@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Native PT2 and STC playback, metadata, folder import and file associations.
+- Native PT1, STP, ASC, ASC0, SQT, PSC, FTC, FLS, GTR, FXM and PSM playback,
+  ported from AY_Emul 3.0 beta, with independent reference fixtures for every
+  format. FTC follows 3.0's envelope handling and supports the 1.08 retrigger.
 - `aytool convert-pt3` for PT2/STC, with register-state validation, repeated
   pattern compression and safe destination handling.
 - Independent reference fixtures and conversion/streaming regression tests.

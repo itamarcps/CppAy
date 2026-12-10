@@ -20,3 +20,10 @@ AY_Emul-derived PCM/register-event references. Its manifest records hashes and
 provenance. Normal tests never regenerate them. The STC case covers looping and
 finite samples, envelope triggers, ornaments and position transposition; PT2
 covers tempo/skip changes, volume/noise, glissando and portamento.
+
+`trackers/` holds original synthetic modules for every other native tracker
+format, with references from the same adapter extended by the unchanged
+players in `Players.pas`; its manifest lists hashes, frame counts and the
+adapter hash. Before generating them, that adapter reproduced direct AY_Emul
+exports of real modules sample for sample (the two FTC exports came from
+AY_Emul 2.9, whose envelope handling 3.0 changed).

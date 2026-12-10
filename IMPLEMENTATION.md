@@ -1,11 +1,13 @@
 # Format and feature coverage
 
 C++Ay shares one native engine between incremental playback, CLI rendering and
-WAV export. This is a focused AY/YM player; additional AY_Emul formats and tools are not yet implemented.
+WAV export. It plays every native tracker format of AY_Emul; CPU-backed and
+other AY_Emul formats and tools are not yet implemented.
 
 | Area | Implemented | Remaining |
 | --- | --- | --- |
 | PT2/STC | Native compiled-module decoding; PT3 CLI conversion with per-interrupt validation | Relocated memory images; PT3 conversion size limits and original editable structures |
+| Other trackers | PT1, STP, ASC/ASC0, SQT, PSC, FTC (1.08 retrigger included), FLS, GTR, FXM and PSM players, loaders and duration scans ported from AY_Emul 3.0 beta | Editable structures and conversion |
 | PT3 | Native decoding, note/volume tables, tested effects and PT3.7 TurboSound | Broader real-world corpus validation |
 | Logs | PSG versions 0–10, timing override precedence, YM3/YM3b | Other PSG variants and YM4–YM6 |
 | Chip/output | AY/YM amplitude models, source mixer/filter/interpolation, qualified stereo PCM | Other chip/clock modes and full upstream timing matrix |
@@ -52,11 +54,11 @@ controller export and real ten-second crash checkpoints. See
 
 ## Unsupported features
 
-CPU-backed AY/AYM, SNDH/68000/MFP/DMA, other native tracker families,
+CPU-backed AY/AYM, SNDH/68000/MFP/DMA,
 YM4–6/digidrums/VTX and compressed containers, structural music search,
 AYL/PLS/CUE and per-item/subsong overrides, subsong selection, audio-device
 selection, tray integration and broader conversions are not implemented.
-ZX50, PSG2/BK and standalone AS0 conversion are outside the current scope.
+ZX50 and PSG2/BK are outside the current scope.
 
 ## Audio architecture
 

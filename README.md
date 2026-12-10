@@ -10,10 +10,12 @@ player to native streaming playback, compact playlists and independent channel s
 
 ## Play, collect and convert
 
-PT2/STC playback and PT3 conversion are available in source builds from `main`.
-The published **0.1.0** binaries predate these additions.
+PT2/STC playback, PT3 conversion and the other native tracker formats are
+available in source builds from `main`. The published **0.1.0** binaries
+predate these additions.
 
-- **PT2, PT3, PT3.7 TurboSound, STC, PSG and YM3/YM3b** with embedded titles and durations.
+- **PT1, PT2, PT3, PT3.7 TurboSound, STC, STP, ASC, ASC0, SQT, PSC, FTC, FLS,
+  GTR, FXM, PSM, PSG and YM3/YM3b** with embedded titles and durations.
 - Streaming playback, pause/resume, previous/next, shuffle and song or playlist
   repeat; a whole-song waveform seek bar, stereo meters and three or six
   triggered voice scopes. Click a scope to mute its voice, right-click to solo it.
@@ -34,12 +36,15 @@ The published **0.1.0** binaries predate these additions.
 | STC | Native Sound Tracker compiled decoder | Independent synthetic PCM/events; sample loops, transposition and envelopes |
 | PT3 | Native decoder, source version tables/effects | Original direct-export pair; selected synthetic effects and header/table cases |
 | PT3.7 TurboSound | Two chips, six voices | Synthetic PCM and ordered register events |
+| PT1, STP, ASC, ASC0, SQT, PSC | Native ports of the AY_Emul players | Independent synthetic PCM/events per format; bit-exact against direct AY_Emul exports of real modules |
+| FLS, GTR, FXM, PSM | Native ports of the AY_Emul players | Independent synthetic PCM/events per format; bit-exact against direct AY_Emul exports of real modules |
+| FTC | Native Fast Tracker player, including the 1.08 full retrigger | Independent synthetic PCM/events; follows AY_Emul 3.0, which skips repeated envelope shapes like the Spectrum player (2.9 exports differ) |
 | PSG | Versions 0–10, file timing and explicit override | Synthetic register/noise/envelope/skip cases; other variants rejected |
 | YM | YM3/YM3b | Synthetic PCM/events; YM4–6, digidrums and compressed VTX absent |
 
-Additional AY_Emul formats and tools are not yet supported. CPU-backed AY/AYM, SNDH,
-other tracker families, structural music finder, subsong UI, AYL/PLS/CUE and tray
-integration are listed in the [format and feature coverage](IMPLEMENTATION.md).
+CPU-backed AY/AYM, SNDH, YM5/YM6/VTX, structural music finder, subsong UI,
+AYL/PLS/CUE and tray integration are not yet supported; see the
+[format and feature coverage](IMPLEMENTATION.md).
 This release does not implement or certify them. Python and Pascal are
 verification tools, not playback dependencies.
 

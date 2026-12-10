@@ -18,7 +18,10 @@ restart check. Generated files go into the build directory.
 - `legacy_format_behavior`: independently generated PT2/STC PCM and ordered
   events, lossless PT3 conversion, profile variations, invalid inputs and no overwrite.
 - `legacy_streaming_behavior`: odd chunk sizes, checkpoint copies, independent
-  instances and pre-pan voice taps for both formats.
+  instances and pre-pan voice taps for every tracker fixture.
+- `tracker_format_behavior`: independently generated PCM and ordered events for
+  the PT1, STP, ASC, ASC0, SQT, PSC, FTC, FLS, GTR, FXM and PSM fixtures,
+  truncated input and mixed-case extensions.
 - `core_behavior`: deterministic/concurrent rendering, odd/single-frame streaming,
   checkpoints, bounds, cancellation, profile validation and silence.
 - `comparator_behavior`: WAV parsing and PCM/event comparison behavior.
