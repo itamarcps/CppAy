@@ -189,6 +189,7 @@ struct Synth {
   std::vector<int> coefficients;
   std::array<std::vector<int>, 2> history;
   int index = 0, mode = -1;
+  uint8_t muted = 0;
   int64_t tickCounter = 0, nextSample = 0, step = 0;
   std::array<int, 2> previous{}, current{};
   std::array<int64_t, 2> sums{};
@@ -236,27 +237,52 @@ struct Synth {
       for (double f : raw)
         coefficients.push_back(int(std::nearbyint(f / sum * 16777216)));
       for (auto &h : history)
-        h.resize(taps);
+        h.resize(taps * 2);
     }
   }
-  int filter(int lev, int ch, int &idx) {
-    auto &h = history[ch];
-    h[idx] = lev;
-    int64_t value = int64_t(lev) * coefficients[0];
-    for (size_t j = 1; j < coefficients.size(); ++j) {
-      if (idx > 0)
-        --idx;
-      else
-        idx = int(coefficients.size()) - 1;
-      value += int64_t(h[idx]) * coefficients[j];
-    }
+  // The history is stored twice, newest first, so the taps read one
+  // contiguous window; index steps back one slot per tick. Integer sums keep
+  // the result identical to the source's ring buffer.
+  void push(int lev, int ch) {
+    history[ch][index] = history[ch][index + coefficients.size()] = lev;
+  }
+  int filter(int lev, int ch) {
+    push(lev, ch);
+    const int *x = history[ch].data() + index;
+    int64_t value = 0;
+    for (size_t j = 0; j < coefficients.size(); ++j)
+      value += int64_t(x[j]) * coefficients[j];
     return int(value / 16777216);
   }
+  // Samples the next n ticks will emit, without running them.
+  int samples(int n) const {
+    int64_t counter = tickCounter, next = nextSample;
+    int count = 0;
+    for (int t = 0; t < n; ++t) {
+      if (counter >= next) {
+        do {
+          ++count;
+          next += step;
+        } while (counter >= next);
+        next -= counter;
+        counter = 0;
+      }
+      counter += 65536;
+    }
+    return count;
+  }
+  // A silent run keeps every chip, timing and history state but emits
+  // nothing; it filters only the ticks a later sample can still read.
   void ticks(int n, std::vector<int16_t> &out,
-             std::vector<std::array<int16_t, 6>> *voices = nullptr) {
+             std::vector<std::array<int16_t, 6>> *voices = nullptr,
+             bool silent = false) {
     for (int t = 0; t < n; ++t) {
       if (tickCounter >= nextSample) {
         do {
+          if (silent) {
+            nextSample += step;
+            continue;
+          }
           int ofs = int(nextSample - tickCounter + 65536);
           for (int c = 0; c < 2; ++c) {
             int64_t value =
@@ -284,6 +310,10 @@ struct Synth {
         sums = {};
         voiceSums = {};
       }
+      // Ticks until the next sample. Interpolation reads the two newest
+      // ticks, the averagers every tick since the last sample.
+      const int64_t ahead = (nextSample - tickCounter + 65535) / 65536;
+      const bool kept = !silent || t + 2 >= n || t + ahead >= n;
       std::array<int, 2> mixed{};
       std::array<int, 6> rawVoices{};
       for (int n = 0; n < chipCount; ++n) {
@@ -298,22 +328,29 @@ struct Synth {
                 (chip.regs[8 + c] & 16) ? chip.amp : chip.regs[8 + c] * 2 + 1;
             if (amp < 0 || amp > 31)
               throw std::runtime_error("Invalid envelope amplitude");
-            if (voices)
+            if (voices && kept)
               rawVoices[n * 3 + c] =
                   int(int64_t(p.ym ? ymLevels[amp] : ayLevels[amp / 2]) *
                       32767 / 65535);
+            if (muted & (1 << (n * 3 + c)))
+              continue;
             mixed[0] += levels[c * 2][amp];
             mixed[1] += levels[c * 2 + 1][amp];
           }
         }
       }
       if (mode >= 0) {
-        int idx = index;
-        mixed[0] = filter(mixed[0], 0, index);
-        mixed[1] = filter(mixed[1], 1, idx);
-        index = idx;
+        // Ticks replaced before any sample reads them just enter the history.
+        if (kept && (mode == 0 || ahead <= 2)) {
+          mixed[0] = filter(mixed[0], 0);
+          mixed[1] = filter(mixed[1], 1);
+        } else {
+          push(mixed[0], 0);
+          push(mixed[1], 1);
+        }
+        index = index ? index - 1 : int(coefficients.size()) - 1;
       }
-      if (voices) {
+      if (voices && kept) {
         voicePrevious = voiceCurrent;
         voiceCurrent = rawVoices;
         for (int v = 0; v < 6; ++v)
@@ -407,7 +444,7 @@ struct StreamRenderer::Impl {
       second->partner = player.get();
     }
   }
-  bool next() {
+  bool next(bool silent = false) {
     if (interrupt >= song.interrupts)
       return false;
     pending = {};
@@ -436,9 +473,32 @@ struct StreamRenderer::Impl {
       apply(legacy->writes, 0);
     } else
       apply(log->frames[interrupt], 0);
-    synth->ticks(ticks, pending.pcm, capture ? &pending.voices : nullptr);
+    synth->ticks(ticks, pending.pcm, capture ? &pending.voices : nullptr,
+                 silent);
     ++interrupt;
     return true;
+  }
+  void skip(uint64_t count) {
+    count = std::min(count, frames - framePosition);
+    while (count) {
+      if (offset < pending.pcm.size() / 2) {
+        auto take = std::min<uint64_t>(count, pending.pcm.size() / 2 - offset);
+        offset += take;
+        framePosition += take;
+        count -= take;
+        continue;
+      }
+      // Whole interrupts before the target run silently; the one holding it
+      // is rendered, so its remaining frames are ready to read.
+      const uint64_t made = synth->samples(ticks);
+      const bool silent = made <= count;
+      if (!next(silent))
+        break;
+      if (silent) {
+        framePosition += made;
+        count -= made;
+      }
+    }
   }
 };
 StreamRenderer::StreamRenderer(const std::filesystem::path &path,
@@ -459,6 +519,8 @@ const Profile &StreamRenderer::profile() const { return m->profile; }
 uint64_t StreamRenderer::totalFrames() const { return m->frames; }
 uint64_t StreamRenderer::position() const { return m->framePosition; }
 int StreamRenderer::voiceCount() const { return m->chipCount * 3; }
+void StreamRenderer::setMuted(uint8_t voices) { m->synth->muted = voices; }
+void StreamRenderer::skip(uint64_t frames) { m->skip(frames); }
 AudioChunk StreamRenderer::read(size_t count) {
   AudioChunk out;
   out.startFrame = m->framePosition;

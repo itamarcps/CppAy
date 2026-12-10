@@ -66,6 +66,9 @@ int main(int argc, char **argv) {
     REQUIRE(controller.position() == 13.25);
     REQUIRE(!controller.playing());
     controller.setVolume(.05);
+    // Channel mutes are for listening; exports keep every voice.
+    controller.toggleMute(1);
+    REQUIRE(controller.muted() == 2);
     auto output = temporary.filePath("export.wav");
     controller.exportWav(QUrl::fromLocalFile(output));
     waitFor([&] { return exports == 1; });
@@ -73,6 +76,8 @@ int main(int argc, char **argv) {
     REQUIRE(controller.position() == 13.25);
     REQUIRE(read(output).mid(44) ==
             read(QString::fromLocal8Bit(argv[2])).mid(44));
+    controller.toggleMute(1);
+    REQUIRE(controller.muted() == 0);
     // Export cancellation leaves the playback cursor and completed output
     // intact.
     auto cancelled = temporary.filePath("cancelled.wav");
@@ -164,6 +169,41 @@ int main(int argc, char **argv) {
     REQUIRE(controller.playlist().size() == 3001);
     std::cout << "3000-file import: " << importTime.elapsed() << " ms, "
               << heartbeats << " GUI heartbeats, no PCM loads\n";
+    // Shift extends from the anchor, Ctrl adds; the block keeps its order.
+    controller.select(10);
+    controller.select(12, 2);
+    controller.select(20, 1);
+    REQUIRE(controller.isMarked(11) && controller.isMarked(20));
+    REQUIRE(!controller.isMarked(13));
+    const auto lastMoved = controller.playlist()[20];
+    const auto current = controller.playlist()[controller.currentTrack()];
+    controller.moveSelected(0);
+    REQUIRE(controller.playlist()[3] == lastMoved);
+    REQUIRE(controller.isMarked(0) && controller.isMarked(3));
+    REQUIRE(!controller.isMarked(4));
+    REQUIRE(controller.playlist()[controller.currentTrack()] == current);
+    controller.removeSelected();
+    REQUIRE(controller.playlist().size() == 2997);
+    REQUIRE(!controller.playlist().contains(lastMoved));
+    const auto fifth = controller.playlist()[5];
+    controller.select(5);
+    controller.shiftSelected(-1);
+    REQUIRE(controller.selected() == 4 && controller.playlist()[4] == fifth);
+    // The filter also matches file names; select all only takes shown rows.
+    controller.setFilter("track-000");
+    int matching = 0;
+    for (const auto &path : controller.playlist())
+      matching += QFileInfo(path).fileName().contains("track-000");
+    REQUIRE(matching > 0);
+    REQUIRE(controller.visibleTracks()->rowCount() == matching);
+    REQUIRE(QFileInfo(controller.playlist()[controller.sourceRow(0)])
+                .fileName()
+                .contains("track-000"));
+    controller.selectAll();
+    REQUIRE(controller.playlistModel()->property("markedCount").toInt() ==
+            matching);
+    controller.setFilter({});
+    REQUIRE(controller.visibleTracks()->rowCount() == 2997);
     controller.clearPlaylist();
     REQUIRE(controller.playlistModel()->rowCount() == 0);
     if (argc == 4) {
@@ -186,6 +226,52 @@ int main(int argc, char **argv) {
                 << importTime.elapsed() << " ms, no PCM loads\n";
       controller.clearPlaylist();
     }
+    // Sorting reorders the playlist itself and follows the loaded track.
+    Controller sorter(nullptr, false, temporary.filePath("sorted.json"));
+    sorter.setVolume(0);
+    int sortLoads = 0;
+    QObject::connect(&sorter, &Controller::loaded, [&] { ++sortLoads; });
+    QList<QUrl> logs;
+    for (auto [name, frames] : std::array<std::pair<const char *, int>, 3>{
+             {{"c.ym", 1000}, {"a.ym", 3000}, {"b.ym", 2000}}}) {
+      QFile ym(temporary.filePath(name));
+      REQUIRE(ym.open(QIODevice::WriteOnly));
+      ym.write("YM3!");
+      ym.write(QByteArray(frames * 14, 0));
+      logs.append(QUrl::fromLocalFile(ym.fileName()));
+    }
+    sorter.openFiles(logs);
+    waitFor([&] { return !sorter.importing(); });
+    auto names = [&] {
+      QString order;
+      for (const auto &path : sorter.playlist())
+        order += QFileInfo(path).completeBaseName();
+      return order;
+    };
+    REQUIRE(names() == "cab");
+    sorter.openPath(sorter.playlist()[1]);
+    waitFor([&] { return sortLoads == 1; });
+    sorter.sortBy("title");
+    REQUIRE(names() == "abc" && sorter.currentTrack() == 0);
+    sorter.sortBy("title");
+    REQUIRE(names() == "cba" && sorter.currentTrack() == 2);
+    sorter.sortBy("time");
+    REQUIRE(names() == "cba" && !sorter.sortDescending());
+    sorter.sortBy("time");
+    REQUIRE(names() == "abc" && sorter.sortDescending());
+    // Shuffle plays every other track before any repeats; Previous retraces.
+    sorter.setShuffle(true);
+    QList<int> visited{sorter.currentTrack()};
+    for (int i = 0; i < 2; ++i) {
+      sorter.next();
+      waitFor([&] { return sortLoads == 2 + i; });
+      visited.append(sorter.currentTrack());
+    }
+    REQUIRE(QSet<int>(visited.begin(), visited.end()).size() == 3);
+    sorter.next(-1);
+    waitFor([&] { return sortLoads == 4; });
+    REQUIRE(sorter.currentTrack() == visited[1]);
+    sorter.stop();
     // Missing entries must end their asynchronous load; next cannot spin
     // forever.
     controller.openPath(temporary.filePath("missing1.pt3"));
@@ -248,8 +334,9 @@ int main(int argc, char **argv) {
     REQUIRE(QJsonDocument::fromJson(volumeFile.readAll()).object()
         .value("volumeScale").toString() == "logarithmic");
     std::cout << "Qt controller: async open, seek, export independence, volume "
-                 "isolation, cancellation, no overwrite, M3U roundtrip, batch "
-                 "and missing files passed\n";
+                 "isolation, mutes, cancellation, no overwrite, M3U roundtrip, "
+                 "batch, selection, filter, sort, shuffle and missing files "
+                 "passed\n";
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

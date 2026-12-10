@@ -219,7 +219,8 @@ int main(int argc, char **argv) {
     QTimer::singleShot(20000,&app,[]{QCoreApplication::exit(3);});
   }
   bool audioStarted = false, positionAdvanced = false,
-       mouseSeekVerified = false, importWhilePlaying = false, mixerVerified = false, listToolsVerified = false;
+       mouseSeekVerified = false, importWhilePlaying = false, mixerVerified = false, listToolsVerified = false,
+       dragVerified = false;
   if (windowSmoke) {
     app.setQuitOnLastWindowClosed(false);
     auto failures = std::make_shared<QJsonArray>();
@@ -368,6 +369,22 @@ int main(int argc, char **argv) {
                 listToolsVerified &= action && player.currentTrack()==current+1;
               }
               if(menu) QMetaObject::invokeMethod(menu,"dismiss");
+              // Drag the playing entry back to the top of the playlist.
+              auto *rows = window->findChild<QQuickItem *>("playlistPointer");
+              if (rows && player.playlist().size()>1) {
+                const int from = player.currentTrack();
+                auto drag = [&](QEvent::Type type, double y, Qt::MouseButton button, Qt::MouseButtons buttons) {
+                  QPointF scene = rows->mapToScene(QPointF(rows->width()/2, y));
+                  QMouseEvent event(type, scene, QPointF(window->mapToGlobal(scene.toPoint())), button, buttons, Qt::NoModifier);
+                  QCoreApplication::sendEvent(window, &event);
+                };
+                const double y = (from+.5)*window->property("rowHeight").toDouble();
+                drag(QEvent::MouseButtonPress, y, Qt::LeftButton, Qt::LeftButton);
+                drag(QEvent::MouseMove, y-8, Qt::NoButton, Qt::LeftButton);
+                drag(QEvent::MouseMove, 1, Qt::NoButton, Qt::LeftButton);
+                drag(QEvent::MouseButtonRelease, 1, Qt::LeftButton, Qt::NoButton);
+                dragVerified = from > 0 && player.currentTrack() == 0;
+              }
             window->resize(760, 520);
             QMetaObject::invokeMethod(window, "showMixer");
             QTimer::singleShot(150, &app, [&] {
@@ -422,6 +439,7 @@ int main(int argc, char **argv) {
                                 {"mouse_seek_verified", mouseSeekVerified},
                                 {"compact_mixer_verified", mixerVerified},
                                 {"list_tools_verified", listToolsVerified},
+                                {"playlist_drag_verified", dragVerified},
                                 {"device", player.device()},
                                 {"duration", player.duration()},
                                 {"seek_position", player.position()},
@@ -430,6 +448,7 @@ int main(int argc, char **argv) {
           player.stop();
           app.exit(error.isEmpty() && audioStarted && positionAdvanced &&
                            mouseSeekVerified && mixerVerified && listToolsVerified &&
+                           (player.playlist().size() < 2 || dragVerified) &&
                            (qEnvironmentVariableIsEmpty("AYPLAYER_SMOKE_IMPORT") || importWhilePlaying) &&
                            player.underruns() == 0
                        ? 0

@@ -56,7 +56,11 @@ public:
   uint64_t totalFrames() const;
   uint64_t position() const;
   int voiceCount() const;
+  // Live monitoring only: silences voices in the stereo mix, not in the taps.
+  void setMuted(uint8_t voices);
   AudioChunk read(size_t frames);
+  // Same state as reading `frames` and discarding them, several times faster.
+  void skip(uint64_t frames);
 };
 using Progress = std::function<bool(double)>;
 Render renderFile(const std::filesystem::path &, const Profile & = {},

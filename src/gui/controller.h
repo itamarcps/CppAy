@@ -28,16 +28,24 @@ class Controller : public QObject {
   Q_PROPERTY(double progress READ progress NOTIFY positionChanged)
   Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY changed)
   Q_PROPERTY(bool loop READ loop WRITE setLoop NOTIFY changed)
+  Q_PROPERTY(int repeat READ repeat WRITE setRepeat NOTIFY changed)
+  Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY changed)
   Q_PROPERTY(QStringList playlist READ playlist NOTIFY changed)
   Q_PROPERTY(int selected READ selected NOTIFY changed)
   Q_PROPERTY(int currentTrack READ currentTrack NOTIFY changed)
   Q_PROPERTY(QAbstractItemModel *playlistModel READ playlistModel CONSTANT)
+  Q_PROPERTY(QAbstractItemModel *visibleTracks READ visibleTracks CONSTANT)
+  Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY changed)
+  Q_PROPERTY(QString sortKey READ sortKey NOTIFY changed)
+  Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY changed)
   Q_PROPERTY(bool importing READ importing NOTIFY changed)
   Q_PROPERTY(QString importStatus READ importStatus NOTIFY changed)
   Q_PROPERTY(QVariantList waveform READ waveform NOTIFY visualChanged)
   Q_PROPERTY(QVariantList scope READ scope NOTIFY visualChanged)
   Q_PROPERTY(QVariantList channelScopes READ channelScopes NOTIFY visualChanged)
   Q_PROPERTY(int voiceCount READ voiceCount NOTIFY changed)
+  Q_PROPERTY(int muted READ muted NOTIFY changed)
+  Q_PROPERTY(QString format READ format NOTIFY changed)
   Q_PROPERTY(double peakLeft READ peakLeft NOTIFY visualChanged)
   Q_PROPERTY(double peakRight READ peakRight NOTIFY visualChanged)
   Q_PROPERTY(int clock READ clock NOTIFY changed)
@@ -64,6 +72,7 @@ class Controller : public QObject {
   QFutureWatcher<QString> m_exporter;
   QFutureWatcher<QList<PlaylistEntry>> m_importer;
   PlaylistModel m_playlist;
+  PlaylistFilter m_filter;
   QSet<QString> m_knownPaths;
   QStringList m_pendingFiles, m_pendingFolders;
   QString m_preparePath, m_importStatus;
@@ -75,7 +84,17 @@ class Controller : public QObject {
   bool m_restorePlaying = false, m_restoring = false;
   ay::Profile m_profile;
   QStringList m_paths;
-  int m_selected = -1, m_currentTrack = -1, m_pendingTrack = -1;
+  int m_selected = -1, m_anchor = -1, m_currentTrack = -1, m_pendingTrack = -1;
+  int m_repeat = 0;
+  bool m_shuffle = false;
+  QSet<QString> m_played;
+  QStringList m_history;
+  QString m_sortKey;
+  bool m_sortDescending = false;
+  uint8_t m_muted = 0;
+  QFutureWatcher<QVariantList> m_overviewer;
+  std::shared_ptr<Job> m_overviewJob;
+  QVariantList m_overview;
   bool m_pendingAutoplay = false;
   double m_pendingRestore = 0;
   bool m_importActive = false, m_loading = false;
@@ -84,7 +103,7 @@ class Controller : public QObject {
   qint64 m_written = 0;
   int m_underruns = 0;
   bool m_audioWasActive = false;
-  bool m_playing = false, m_loop = false, m_autoplay = false,
+  bool m_playing = false, m_autoplay = false,
        m_resumeAfterSeek = false;
   QVariantList m_waveform, m_scope, m_channelScopes;
   double m_peakLeft = 0, m_peakRight = 0;
@@ -95,6 +114,12 @@ class Controller : public QObject {
   void saveSession();
   void startPlayback();
   void startImport();
+  void startOverview();
+  void focus(int);
+  void erase(int);
+  void shift(int, int);
+  int upcoming(bool wrap);
+  void advance(int);
 
 public:
   explicit Controller(QObject *parent = nullptr, bool restorePlayback = true,
@@ -131,21 +156,35 @@ public:
   // Perceptual slider position; convert only when applying to the audio sink.
   double volume() const { return m_volume; }
   void setVolume(double);
-  bool loop() const { return m_loop; }
-  void setLoop(bool l) {
-    m_loop = l;
-    emit changed();
-  }
+  bool loop() const { return m_repeat == 2; }
+  void setLoop(bool l) { setRepeat(l ? 2 : 0); }
+  // Off, whole playlist, current song.
+  int repeat() const { return m_repeat; }
+  void setRepeat(int);
+  bool shuffle() const { return m_shuffle; }
+  void setShuffle(bool);
   QStringList playlist() const { return m_paths; }
   int selected() const { return m_selected; }
   int currentTrack() const { return m_currentTrack; }
   QAbstractItemModel *playlistModel() { return &m_playlist; }
+  QAbstractItemModel *visibleTracks() { return &m_filter; }
+  QString filter() const { return m_filter.text(); }
+  void setFilter(const QString &);
+  QString sortKey() const { return m_sortKey; }
+  bool sortDescending() const { return m_sortDescending; }
   bool importing() const { return m_importActive; }
   QString importStatus() const { return m_importStatus; }
   QVariantList waveform() const { return m_waveform; }
   QVariantList scope() const { return m_scope; }
   QVariantList channelScopes() const { return m_channelScopes; }
   int voiceCount() const { return m_session ? m_session->voiceCount : 3; }
+  int muted() const { return m_muted; }
+  QString format() const {
+    return m_session ? QString::fromStdString(m_session->song.format)
+                     : (m_playlist.entry(m_selected)
+                            ? m_playlist.entry(m_selected)->format
+                            : QString());
+  }
   double peakLeft() const { return m_peakLeft; }
   double peakRight() const { return m_peakRight; }
   int clock() const { return m_profile.clock; }
@@ -166,7 +205,15 @@ public:
   Q_INVOKABLE void openFiles(const QList<QUrl> &);
   Q_INVOKABLE void openPath(const QString &);
   Q_INVOKABLE void openFolder(const QUrl &);
-  Q_INVOKABLE void select(int);
+  // Modes: replace, toggle (Ctrl) and extend from the anchor (Shift).
+  Q_INVOKABLE void select(int, int mode = 0);
+  Q_INVOKABLE void selectAll();
+  Q_INVOKABLE int viewRow(int row) const { return m_filter.viewRow(row); }
+  Q_INVOKABLE int sourceRow(int row) const { return m_filter.sourceRow(row); }
+  Q_INVOKABLE bool isMarked(int row) const {
+    auto *e = m_playlist.entry(row);
+    return e && e->marked;
+  }
   Q_INVOKABLE void activate(int);
   Q_INVOKABLE void clearPlaylist();
   Q_INVOKABLE void browse(const QString &purpose);
@@ -176,7 +223,14 @@ public:
   Q_INVOKABLE void seek(double);
   Q_INVOKABLE void next(int direction = 1);
   Q_INVOKABLE void remove(int);
+  Q_INVOKABLE void removeSelected();
   Q_INVOKABLE void move(int, int);
+  // Moves the selected rows, in order, to the gap before row `gap`.
+  Q_INVOKABLE void moveSelected(int gap);
+  Q_INVOKABLE void shiftSelected(int direction);
+  Q_INVOKABLE void sortBy(const QString &key);
+  Q_INVOKABLE void toggleMute(int voice);
+  Q_INVOKABLE void solo(int voice);
   Q_INVOKABLE void exportWav(const QUrl &);
   Q_INVOKABLE void exportPlaylistWav(const QUrl &);
   Q_INVOKABLE void cancel();

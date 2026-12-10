@@ -83,8 +83,8 @@ cd build/manual-review
 ../C++Ay --window-smoke-test
 ```
 
-The full transport smoke exercises an audio device, cursor dragging, compact
-mixer, List tools action and export during playback. Its export refuses existing
+The full transport smoke exercises an audio device, waveform seeking, compact
+mixer, the List menu's move action, playlist dragging and export during playback. Its export refuses existing
 output files, so remove only your prior generated `evidence/gui-export.wav`
 before repeating it. Use isolated XDG configuration/data paths for manual
 checks if you do not want to change your regular player session.

@@ -65,6 +65,21 @@ int main(int argc, char **argv) {
       }
       REQUIRE(bytes == expected.mid(frame * 4, 512 * 4));
     }
+    // A seek straight after loading races the checkpoint indexer and may
+    // switch to its states mid catch-up; the audio must stay exact.
+    {
+      PlaybackSession early(ay::StreamRenderer(argv[1], {}, false, true));
+      const uint64_t frame = early.frames * 9 / 10;
+      early.seek(frame);
+      ready(early);
+      QByteArray bytes;
+      while (bytes.size() < 4096 * 4) {
+        bytes.append(early.take((4096 * 4 - bytes.size()) / 4));
+        if (bytes.size() < 4096 * 4)
+          ready(early);
+      }
+      REQUIRE(bytes == expected.mid(frame * 4, 4096 * 4));
+    }
     session.seek(1000000);
     session.seek(5);
     session.seek(800000);
@@ -133,6 +148,25 @@ int main(int argc, char **argv) {
       REQUIRE(*high > *low);
       REQUIRE(view.scopes[0][0] <= midpoint && view.scopes[0][1] > midpoint);
     }
+    // Muting silences the stereo mix only; the scope still shows the voice.
+    triggered.mute(1);
+    triggered.seek(500);
+    ready(triggered);
+    QByteArray silent;
+    while (silent.size() < 2048 * 4) {
+      silent.append(triggered.take(2048 - silent.size() / 4));
+      if (silent.size() < 2048 * 4)
+        ready(triggered);
+    }
+    // The interrupt in progress at frame 500 was synthesized before the mute;
+    // it ends at frame 960, and the FIR tail settles within a few frames.
+    auto *samples = reinterpret_cast<const int16_t *>(silent.constData());
+    for (int i = (960 - 500 + 64) * 2; i < 2048 * 2; ++i)
+      REQUIRE(samples[i] == 0);
+    auto mutedView = triggered.analysis(1500);
+    const auto [mutedLow, mutedHigh] = std::minmax_element(
+        mutedView.scopes[0].begin(), mutedView.scopes[0].end());
+    REQUIRE(*mutedHigh > *mutedLow);
     PlaybackSession ts(ay::StreamRenderer(argv[3], {}, false, true));
     REQUIRE(ts.voiceCount == 6);
     ts.seek(1);
@@ -152,6 +186,7 @@ int main(int argc, char **argv) {
                        {"seek_pcm", "BIT_EXACT_PCM"},
                        {"independent_channel_taps", true},
                        {"phase_triggered_scopes", true},
+                       {"muted_voice_silent", true},
                        {"turbosound_voices", 6}};
     QFile output("streaming-verification.json");
     if (output.open(QIODevice::WriteOnly))

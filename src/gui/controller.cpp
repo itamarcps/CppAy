@@ -16,14 +16,19 @@
 #include <fcntl.h>
 #include <unistd.h>
 #endif
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QTextStream>
 #include <QWindow>
 #include <QtConcurrent>
 #include <algorithm>
 #include <cstring>
+#include <numeric>
 #include <utility>
 namespace {
+QString tracks(qsizetype n) {
+  return n == 1 ? QString("1 track") : QString("%1 tracks").arg(n);
+}
 std::filesystem::path nativePath(const QString &s) {
 #ifdef Q_OS_WIN
   return std::filesystem::path(s.toStdWString());
@@ -33,7 +38,8 @@ std::filesystem::path nativePath(const QString &s) {
 }
 } // namespace
 Controller::Controller(QObject *parent, bool restorePlayback, const QString &sessionPath)
-    : QObject(parent), m_playlist(this) {
+    : QObject(parent), m_playlist(this), m_filter(this) {
+  m_filter.setSourceModel(&m_playlist);
   m_sessionPath = sessionPath.isEmpty()
       ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/session.json"
       : sessionPath;
@@ -72,7 +78,9 @@ Controller::Controller(QObject *parent, bool restorePlayback, const QString &ses
   if (storedVolume && volumeScale != "logarithmic")
     m_volume = QtAudio::convertVolume(float(m_volume), QtAudio::LinearVolumeScale,
                                       QtAudio::LogarithmicVolumeScale);
-  m_loop = setting("loop", false).toBool();
+  m_repeat = std::clamp(
+      setting("repeat", setting("loop", false).toBool() ? 2 : 0).toInt(), 0, 2);
+  m_shuffle = setting("shuffle", false).toBool();
   m_profile.rate = setting("rate", 48000).toInt();
   m_profile.clock = setting("clock", 1773400).toInt();
   m_profile.ym = setting("ym", true).toBool();
@@ -104,29 +112,28 @@ Controller::Controller(QObject *parent, bool restorePlayback, const QString &ses
       m_status = r.error == "Cancelled" ? "Loading cancelled"
                                         : "Could not load module";
       emit changed();
-      if (m_autoplay && m_currentTrack + 1 < m_paths.size())
-        load(m_currentTrack + 1, true);
+      int next = upcoming(false);
+      if (m_autoplay && next >= 0)
+        advance(next);
       return;
     }
     m_session = std::move(r.session);
+    m_session->mute(m_muted);
     m_position = std::clamp(m_restore, 0.0, duration());
     m_playlist.setRendered(m_currentTrack, m_session->song, duration());
     if (m_position > 0)
       m_session->seek(uint64_t(m_position * m_session->profile.rate));
     updateAnalysis();
-    m_status = QString("%1 · %2 Hz · %3 · %4")
-                   .arg(QString::fromStdString(m_session->song.format))
-                   .arg(m_profile.rate)
-                   .arg(m_profile.ym ? "YM2149F" : "AY-3-8910")
-                   .arg(m_profile.filter ? "FIR" : "Averager");
+    m_status = QDir::toNativeSeparators(m_paths.value(m_currentTrack));
     m_error.clear();
+    startOverview();
     emit changed();
     emit positionChanged();
     if (m_autoplay)
       startPlayback();
     if (!m_restoreSelection.isEmpty()) {
       int selected = m_paths.indexOf(m_restoreSelection);
-      if (selected >= 0) m_selected = selected;
+      if (selected >= 0) focus(selected);
       m_restoreSelection.clear();
       emit changed();
     }
@@ -158,14 +165,18 @@ Controller::Controller(QObject *parent, bool restorePlayback, const QString &ses
               }
               m_playlist.append(added);
               if (m_selected < 0 && !m_paths.isEmpty())
-                m_selected = 0;
-              if (!added.isEmpty())
-                m_importStatus = QString("%1 tracks added · %2 total")
-                                     .arg(added.size())
-                                     .arg(m_paths.size());
+                focus(0);
+              if (!added.isEmpty()) {
+                m_sortKey.clear();
+                m_importStatus = QString("%1 added · %2 in playlist")
+                                     .arg(tracks(added.size()))
+                                     .arg(tracks(m_paths.size()));
+              } else
+                m_importStatus = "No new tracks added";
+              m_status = m_importStatus;
               saveSession();
             } else
-              m_importStatus = "Import cancelled";
+              m_status = m_importStatus = "Import cancelled";
             m_importActive = false;
             emit changed();
             emit imported(added.size());
@@ -182,13 +193,19 @@ Controller::Controller(QObject *parent, bool restorePlayback, const QString &ses
               if (row >= 0) load(row, m_restorePlaying, m_restorePosition);
               else {
                 int selected = m_paths.indexOf(m_restoreSelection);
-                if (selected >= 0) m_selected = selected;
+                if (selected >= 0) focus(selected);
                 m_restoreSelection.clear();
               }
               m_restoreTrack.clear();
             }
             startImport();
           });
+  connect(&m_overviewer, &QFutureWatcher<QVariantList>::finished, this, [this] {
+    if (m_overviewJob && !m_overviewJob->cancel.load()) {
+      m_overview = m_overviewer.result();
+      updateAnalysis();
+    }
+  });
   connect(&m_timer, &QTimer::timeout, this, &Controller::tick);
   m_timer.start(10);
   connect(&m_visualTimer, &QTimer::timeout, this, &Controller::updateAnalysis);
@@ -217,9 +234,12 @@ Controller::~Controller() {
     m_exportJob->cancel = true;
   if (m_importJob)
     m_importJob->cancel = true;
+  if (m_overviewJob)
+    m_overviewJob->cancel = true;
   m_importer.waitForFinished();
   m_loader.waitForFinished();
   m_exporter.waitForFinished();
+  m_overviewer.waitForFinished();
   resetSink();
 }
 void Controller::saveSession() {
@@ -235,7 +255,8 @@ void Controller::saveSession() {
   QJsonObject snapshot{
       {"version", 1}, {"playlist", QJsonArray::fromStringList(m_paths)},
       {"activeTrack", m_paths.value(active)}, {"selectedTrack", m_paths.value(m_selected)},
-      {"position", position}, {"playing", resume}, {"volume", m_volume}, {"loop", m_loop},
+      {"position", position}, {"playing", resume}, {"volume", m_volume}, {"loop", loop()},
+      {"repeat", m_repeat}, {"shuffle", m_shuffle},
       {"volumeScale", "logarithmic"},
       {"rate", m_profile.rate}, {"clock", m_profile.clock}, {"ym", m_profile.ym},
       {"preamp", m_profile.preamp}, {"filter", m_profile.filter},
@@ -285,15 +306,20 @@ void Controller::load(int i, bool autoplay, double restore) {
     m_pendingAutoplay = autoplay;
     m_pendingRestore = restore;
     m_loadJob->cancel = true;
-    m_selected = i;
+    focus(i);
     emit changed();
     return;
   }
   resetSink();
-  m_selected = m_currentTrack = i;
+  m_currentTrack = i;
+  focus(i);
+  m_played.insert(m_paths[i]);
   m_session.reset();
   m_pendingAudio.clear();
   m_waveform.clear();
+  m_overview.clear();
+  if (m_overviewJob)
+    m_overviewJob->cancel = true;
   m_position = 0;
   m_autoplay = autoplay;
   m_restore = restore;
@@ -303,14 +329,16 @@ void Controller::load(int i, bool autoplay, double restore) {
   m_loadJob = job;
   auto path = m_paths[i];
   auto profile = m_profile;
+  auto muted = m_muted;
   m_loading = true;
-  m_loader.setFuture(QtConcurrent::run([job, path, profile] {
+  m_loader.setFuture(QtConcurrent::run([job, path, profile, muted] {
     Result result;
     try {
       ay::StreamRenderer engine(nativePath(path), profile, false, true);
       if (job->cancel.load())
         throw std::runtime_error("Cancelled");
-      result.session = std::make_shared<PlaybackSession>(std::move(engine));
+      result.session =
+          std::make_shared<PlaybackSession>(std::move(engine), muted);
     } catch (const std::exception &e) {
       result.error = QString::fromUtf8(e.what());
     }
@@ -389,10 +417,29 @@ void Controller::openFolder(const QUrl &url) {
   m_pendingFolders.append(url.toLocalFile());
   startImport();
 }
-void Controller::select(int row) {
+void Controller::focus(int row) {
+  m_selected = m_anchor = row;
+  m_playlist.markOnly(row);
+}
+void Controller::select(int row, int mode) {
   if (row < 0 || row >= m_paths.size())
     return;
-  m_selected = row;
+  if (mode == 1) {
+    m_playlist.mark(row, !m_playlist.entry(row)->marked);
+    m_selected = m_anchor = row;
+  } else if (mode == 2 && m_anchor >= 0 && m_anchor < m_paths.size()) {
+    // Hidden rows between the ends stay unselected while a filter is set.
+    auto [first, last] = std::minmax(m_anchor, row);
+    m_playlist.mark([&](int i) {
+      return i >= first && i <= last && m_filter.accepts(i);
+    });
+    m_selected = row;
+  } else
+    focus(row);
+  emit changed();
+}
+void Controller::selectAll() {
+  m_playlist.mark([this](int i) { return m_filter.accepts(i); });
   emit changed();
 }
 void Controller::activate(int row) { load(row, true); }
@@ -411,8 +458,14 @@ void Controller::clearPlaylist() {
   m_session.reset();
   m_pendingAudio.clear();
   m_waveform.clear();
+  m_overview.clear();
+  if (m_overviewJob)
+    m_overviewJob->cancel = true;
   m_scope.clear();
-  m_selected = m_currentTrack = -1;
+  m_selected = m_anchor = m_currentTrack = -1;
+  m_played.clear();
+  m_history.clear();
+  m_sortKey.clear();
   m_paths.clear();
   m_knownPaths.clear();
   m_playlist.clear();
@@ -613,11 +666,87 @@ void Controller::seek(double seconds) {
 void Controller::next(int direction) {
   if (m_paths.isEmpty())
     return;
+  if (m_shuffle && direction > 0) {
+    if (int i = upcoming(true); i >= 0)
+      advance(i);
+    return;
+  }
+  // Shuffle steps back through the tracks it actually played.
+  while (m_shuffle && !m_history.isEmpty())
+    if (int i = m_paths.indexOf(m_history.takeLast()); i >= 0) {
+      load(i, true);
+      return;
+    }
   int base = m_pendingTrack >= 0
                  ? m_pendingTrack
                  : (m_currentTrack >= 0 ? m_currentTrack : m_selected);
   int i = (base + direction + m_paths.size()) % m_paths.size();
   load(i, true);
+}
+void Controller::advance(int i) {
+  if (m_shuffle && m_currentTrack >= 0) {
+    m_history.append(m_paths[m_currentTrack]);
+    if (m_history.size() > 256)
+      m_history.removeFirst();
+  }
+  load(i, true);
+}
+int Controller::upcoming(bool wrap) {
+  const int count = m_paths.size();
+  if (!count)
+    return -1;
+  if (m_shuffle) {
+    QList<int> fresh;
+    for (int i = 0; i < count; ++i)
+      if (i != m_currentTrack && !m_played.contains(m_paths[i]))
+        fresh.append(i);
+    if (fresh.isEmpty() && wrap) {
+      m_played.clear();
+      for (int i = 0; i < count; ++i)
+        if (i != m_currentTrack || count == 1)
+          fresh.append(i);
+    }
+    return fresh.isEmpty()
+               ? -1
+               : fresh[QRandomGenerator::global()->bounded(int(fresh.size()))];
+  }
+  int base = m_currentTrack >= 0 ? m_currentTrack : m_selected;
+  return base + 1 < count ? base + 1 : wrap ? 0 : -1;
+}
+void Controller::setRepeat(int mode) {
+  m_repeat = std::clamp(mode, 0, 2);
+  emit changed();
+}
+void Controller::setShuffle(bool on) {
+  if (on == m_shuffle)
+    return;
+  m_shuffle = on;
+  m_played.clear();
+  m_history.clear();
+  if (m_currentTrack >= 0)
+    m_played.insert(m_paths[m_currentTrack]);
+  emit changed();
+}
+void Controller::setFilter(const QString &text) {
+  m_filter.setText(text);
+  emit changed();
+}
+void Controller::toggleMute(int voice) {
+  if (voice < 0 || voice >= 6)
+    return;
+  m_muted ^= 1 << voice;
+  if (m_session)
+    m_session->mute(m_muted);
+  emit changed();
+}
+void Controller::solo(int voice) {
+  if (voice < 0 || voice >= voiceCount())
+    return;
+  const uint8_t others = ((1 << voiceCount()) - 1) & ~(1 << voice);
+  m_muted = m_muted == others ? 0 : others;
+  if (m_session)
+    m_session->mute(m_muted);
+  emit changed();
 }
 void Controller::setVolume(double v) {
   if (!std::isfinite(v)) return;
@@ -665,25 +794,27 @@ void Controller::tick() {
         m_sink->state() == QtAudio::IdleState) {
       m_position = duration();
       resetSink();
-      if (m_loop) {
+      int next = m_repeat == 2 ? m_currentTrack : upcoming(m_repeat == 1);
+      if (next >= 0 && next == m_currentTrack) {
         m_position = 0;
         m_session->seek(0);
         startPlayback();
-      } else if (m_currentTrack + 1 < m_paths.size())
-        load(m_currentTrack + 1, true);
+      } else if (next >= 0)
+        advance(next);
       emit changed();
     }
   }
   emit positionChanged();
 }
-void Controller::remove(int i) {
-  if (busy() || i < 0 || i >= m_paths.size())
-    return;
+void Controller::erase(int i) {
   if (i == m_currentTrack) {
     stop();
     m_session.reset();
     m_pendingAudio.clear();
     m_waveform.clear();
+    m_overview.clear();
+    if (m_overviewJob)
+      m_overviewJob->cancel = true;
     m_currentTrack = -1;
   } else if (i < m_currentTrack)
     --m_currentTrack;
@@ -694,13 +825,37 @@ void Controller::remove(int i) {
     --m_selected;
   else if (i == m_selected)
     m_selected = m_paths.isEmpty() ? -1 : std::min(i, int(m_paths.size() - 1));
+  if (i < m_anchor)
+    --m_anchor;
+  else if (i == m_anchor)
+    m_anchor = m_selected;
+}
+void Controller::remove(int i) {
+  if (busy() || i < 0 || i >= m_paths.size())
+    return;
+  erase(i);
+  if (!m_playlist.markedCount())
+    focus(m_selected);
   saveSession();
   emit changed();
 }
-void Controller::move(int from, int to) {
-  if (busy() || from < 0 || to < 0 || from >= m_paths.size() ||
-      to >= m_paths.size())
+void Controller::removeSelected() {
+  if (busy())
     return;
+  auto rows = m_playlist.markedRows();
+  if (rows.isEmpty() && m_selected >= 0)
+    rows = {m_selected};
+  if (rows.isEmpty())
+    return;
+  for (int i = rows.size(); i-- > 0;)
+    erase(rows[i]);
+  focus(m_paths.isEmpty() ? -1
+                          : std::min(rows.first(), int(m_paths.size()) - 1));
+  m_status = tracks(rows.size()) + " removed";
+  saveSession();
+  emit changed();
+}
+void Controller::shift(int from, int to) {
   m_paths.move(from, to);
   m_playlist.move(from, to);
   auto adjust = [from, to](int &row) {
@@ -712,7 +867,88 @@ void Controller::move(int from, int to) {
       ++row;
   };
   adjust(m_selected);
+  adjust(m_anchor);
   adjust(m_currentTrack);
+}
+void Controller::move(int from, int to) {
+  if (busy() || from < 0 || to < 0 || from >= m_paths.size() ||
+      to >= m_paths.size())
+    return;
+  shift(from, to);
+  m_sortKey.clear();
+  saveSession();
+  emit changed();
+}
+void Controller::moveSelected(int gap) {
+  if (busy())
+    return;
+  auto rows = m_playlist.markedRows();
+  if (rows.isEmpty() && m_selected >= 0)
+    rows = {m_selected};
+  if (rows.isEmpty())
+    return;
+  gap = std::clamp(gap, 0, int(m_paths.size()));
+  // Rows above the gap settle just before it, bottom first; rows below follow
+  // top first. Each move then leaves the rows still to be moved in place.
+  int placed = 0;
+  for (int i = rows.size(); i-- > 0;)
+    if (rows[i] < gap)
+      shift(rows[i], gap - 1 - placed++);
+  placed = 0;
+  for (int row : rows)
+    if (row >= gap)
+      shift(row, gap + placed++);
+  m_sortKey.clear();
+  saveSession();
+  emit changed();
+}
+void Controller::shiftSelected(int direction) {
+  auto rows = m_playlist.markedRows();
+  if (rows.isEmpty() && m_selected >= 0)
+    rows = {m_selected};
+  if (rows.isEmpty())
+    return;
+  if (direction < 0 && rows.first() > 0)
+    moveSelected(rows.first() - 1);
+  else if (direction > 0 && rows.last() + 1 < m_paths.size())
+    moveSelected(rows.last() + 2);
+}
+void Controller::sortBy(const QString &key) {
+  if (busy() || m_paths.size() < 2)
+    return;
+  m_sortDescending = key == m_sortKey && !m_sortDescending;
+  m_sortKey = key;
+  QList<int> order(m_paths.size());
+  std::iota(order.begin(), order.end(), 0);
+  auto text = [&](int row) {
+    auto *e = m_playlist.entry(row);
+    return key == "author" ? e->author : key == "format" ? e->format : e->title;
+  };
+  // Unknown durations and missing authors stay last in either direction.
+  std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+    if (key == "time") {
+      double x = m_playlist.entry(a)->seconds, y = m_playlist.entry(b)->seconds;
+      if ((x < 0) != (y < 0))
+        return y < 0;
+      return m_sortDescending ? x > y : x < y;
+    }
+    auto x = text(a), y = text(b);
+    if (x.isEmpty() != y.isEmpty())
+      return y.isEmpty();
+    int c = x.compare(y, Qt::CaseInsensitive);
+    return m_sortDescending ? c > 0 : c < 0;
+  });
+  QList<int> position(order.size());
+  QStringList paths;
+  for (int i = 0; i < order.size(); ++i) {
+    position[order[i]] = i;
+    paths.append(m_paths[order[i]]);
+  }
+  m_paths = paths;
+  m_playlist.reorder(order);
+  for (int *row : {&m_selected, &m_anchor, &m_currentTrack})
+    if (*row >= 0)
+      *row = position[*row];
   saveSession();
   emit changed();
 }
@@ -886,6 +1122,44 @@ void Controller::exportPlaylistWav(const QUrl &folder) {
   emit changed();
 }
 
+void Controller::startOverview() {
+  if (m_overviewJob)
+    m_overviewJob->cancel = true;
+  if (m_currentTrack < 0)
+    return;
+  auto job = std::make_shared<Job>();
+  m_overviewJob = job;
+  auto path = m_paths[m_currentTrack];
+  auto profile = m_profile;
+  // The display needs peaks, not exact PCM: skip the FIR and render at 8 kHz,
+  // about 400 times faster than real time.
+  profile.rate = 8000;
+  profile.filter = 0;
+  m_overviewer.setFuture(QtConcurrent::run([job, path, profile] {
+    QVariantList peaks;
+    try {
+      ay::StreamRenderer engine(nativePath(path), profile);
+      std::array<float, 256> bins{};
+      const uint64_t frames = std::max<uint64_t>(1, engine.totalFrames());
+      while (engine.position() < engine.totalFrames()) {
+        if (job->cancel.load())
+          return peaks;
+        auto chunk = engine.read(8192);
+        for (size_t i = 0; i < chunk.pcm.size() / 2; ++i) {
+          auto &peak = bins[std::min<uint64_t>(
+              255, (chunk.startFrame + i) * 256 / frames)];
+          peak = std::max({peak, std::abs(chunk.pcm[i * 2]) / 32768.f,
+                           std::abs(chunk.pcm[i * 2 + 1]) / 32768.f});
+        }
+      }
+      for (float peak : bins)
+        peaks.append(peak);
+    } catch (const std::exception &) {
+      // Playback reports load errors; the live overview remains.
+    }
+    return peaks;
+  }));
+}
 void Controller::updateAnalysis() {
   if (!m_session)
     return;
@@ -904,6 +1178,6 @@ void Controller::updateAnalysis() {
     if (v == 0)
       m_scope = points;
   }
-  m_waveform = m_session->waveform();
+  m_waveform = m_overview.isEmpty() ? m_session->waveform() : m_overview;
   emit visualChanged();
 }

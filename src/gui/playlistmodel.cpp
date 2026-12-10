@@ -3,6 +3,7 @@
 #include "pt3.h"
 #include <QFile>
 #include <QFileInfo>
+#include <algorithm>
 
 QVariant PlaylistModel::data(const QModelIndex &index, int role) const {
   auto *e = entry(index.row());
@@ -22,6 +23,10 @@ QVariant PlaylistModel::data(const QModelIndex &index, int role) const {
     return e->seconds;
   case Error:
     return e->metadataError;
+  case Marked:
+    return e->marked;
+  case Row:
+    return index.row();
   default:
     return {};
   }
@@ -29,7 +34,8 @@ QVariant PlaylistModel::data(const QModelIndex &index, int role) const {
 QHash<int, QByteArray> PlaylistModel::roleNames() const {
   return {{Path, "filePath"},          {Title, "trackTitle"},
           {Author, "trackAuthor"},     {Format, "trackFormat"},
-          {Duration, "trackDuration"}, {Error, "metadataError"}};
+          {Duration, "trackDuration"}, {Error, "metadataError"},
+          {Marked, "trackMarked"},     {Row, "playlistRow"}};
 }
 void PlaylistModel::append(const QList<PlaylistEntry> &entries) {
   if (entries.isEmpty())
@@ -38,12 +44,14 @@ void PlaylistModel::append(const QList<PlaylistEntry> &entries) {
   m_entries.append(entries);
   endInsertRows();
   emit countChanged();
+  emit totalsChanged();
 }
 void PlaylistModel::remove(int row) {
   beginRemoveRows({}, row, row);
   m_entries.removeAt(row);
   endRemoveRows();
   emit countChanged();
+  emit totalsChanged();
 }
 void PlaylistModel::move(int from, int to) {
   if (from == to)
@@ -51,6 +59,9 @@ void PlaylistModel::move(int from, int to) {
   beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
   m_entries.move(from, to);
   endMoveRows();
+  // Rows below the lower edge renumber; the delegates show those numbers.
+  auto [first, last] = std::minmax(from, to);
+  emit dataChanged(index(first), index(last), {Row});
 }
 void PlaylistModel::clear() {
   if (m_entries.isEmpty())
@@ -59,6 +70,7 @@ void PlaylistModel::clear() {
   m_entries.clear();
   endResetModel();
   emit countChanged();
+  emit totalsChanged();
 }
 void PlaylistModel::setRendered(int row, const ay::Song &song, double seconds) {
   if (row < 0 || row >= m_entries.size())
@@ -72,6 +84,105 @@ void PlaylistModel::setRendered(int row, const ay::Song &song, double seconds) {
   e.seconds = seconds;
   e.metadataError.clear();
   emit dataChanged(index(row), index(row));
+  emit totalsChanged();
+}
+void PlaylistModel::mark(int row, bool on) {
+  if (row < 0 || row >= m_entries.size() || m_entries[row].marked == on)
+    return;
+  m_entries[row].marked = on;
+  emit dataChanged(index(row), index(row), {Marked});
+  emit totalsChanged();
+}
+void PlaylistModel::mark(const std::function<bool(int)> &chosen) {
+  bool any = false;
+  for (int i = 0; i < m_entries.size(); ++i)
+    if (bool on = chosen(i); m_entries[i].marked != on) {
+      m_entries[i].marked = on;
+      any = true;
+      emit dataChanged(index(i), index(i), {Marked});
+    }
+  if (any)
+    emit totalsChanged();
+}
+QList<int> PlaylistModel::markedRows() const {
+  QList<int> rows;
+  for (int i = 0; i < m_entries.size(); ++i)
+    if (m_entries[i].marked)
+      rows.append(i);
+  return rows;
+}
+void PlaylistModel::reorder(const QList<int> &order) {
+  if (order.size() != m_entries.size())
+    return;
+  QList<PlaylistEntry> entries;
+  entries.reserve(order.size());
+  for (int row : order)
+    entries.append(m_entries[row]);
+  beginResetModel();
+  m_entries = std::move(entries);
+  endResetModel();
+}
+double PlaylistModel::totalSeconds() const {
+  double total = 0;
+  for (const auto &e : m_entries)
+    if (e.seconds > 0)
+      total += e.seconds;
+  return total;
+}
+int PlaylistModel::untimed() const {
+  return std::count_if(m_entries.begin(), m_entries.end(),
+                       [](const auto &e) { return e.seconds < 0; });
+}
+int PlaylistModel::markedCount() const {
+  return std::count_if(m_entries.begin(), m_entries.end(),
+                       [](const auto &e) { return e.marked; });
+}
+PlaylistFilter::PlaylistFilter(QObject *parent)
+    : QSortFilterProxyModel(parent) {
+  connect(this, &QAbstractItemModel::rowsInserted, this,
+          &PlaylistFilter::countChanged);
+  connect(this, &QAbstractItemModel::rowsRemoved, this,
+          &PlaylistFilter::countChanged);
+  connect(this, &QAbstractItemModel::modelReset, this,
+          &PlaylistFilter::countChanged);
+  connect(this, &QAbstractItemModel::layoutChanged, this,
+          &PlaylistFilter::countChanged);
+}
+void PlaylistFilter::setText(const QString &text) {
+  if (text == m_text)
+    return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+  beginFilterChange();
+  m_text = text;
+  endFilterChange(Direction::Rows);
+#else
+  m_text = text;
+  invalidateRowsFilter();
+#endif
+  emit countChanged();
+}
+int PlaylistFilter::sourceRow(int row) const {
+  return mapToSource(index(row, 0)).row();
+}
+int PlaylistFilter::viewRow(int row) const {
+  return sourceModel() ? mapFromSource(sourceModel()->index(row, 0)).row()
+                       : -1;
+}
+bool PlaylistFilter::filterAcceptsRow(int row, const QModelIndex &) const {
+  auto words = m_text.split(' ', Qt::SkipEmptyParts);
+  if (words.isEmpty())
+    return true;
+  auto *model = static_cast<PlaylistModel *>(sourceModel());
+  auto *e = model->entry(row);
+  if (!e)
+    return false;
+  // Every word must appear somewhere: "flexo pt3" narrows by author and type.
+  auto text = e->title + ' ' + e->author + ' ' + e->format + ' ' +
+              QFileInfo(e->path).fileName();
+  for (const auto &word : words)
+    if (!text.contains(word, Qt::CaseInsensitive))
+      return false;
+  return true;
 }
 PlaylistEntry PlaylistModel::readMetadata(const QString &path,
                                           const ay::Profile &profile) {

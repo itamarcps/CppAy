@@ -14,10 +14,12 @@ PT2/STC playback and PT3 conversion are available in source builds from `main`.
 The published **0.1.0** binaries predate these additions.
 
 - **PT2, PT3, PT3.7 TurboSound, STC, PSG and YM3/YM3b** with embedded titles and durations.
-- Streaming playback, pause/resume, seek, previous/next and whole-song repeat;
-  three or six triggered voice scopes and stereo meters.
+- Streaming playback, pause/resume, previous/next, shuffle and song or playlist
+  repeat; a whole-song waveform seek bar, stereo meters and three or six
+  triggered voice scopes. Click a scope to mute its voice, right-click to solo it.
 - Native multi-file chooser (including Ctrl+A), recursive folder import, drag/drop,
-  playlist reordering, M3U load/save and batch WAV export.
+  instant filtering, multi-selection, drag-to-reorder, column sorting,
+  M3U load/save and batch WAV export.
 - Compact mixer: AY/YM model, clock, interrupt timing, stereo gains, preamp,
   sample rate and FIR/averager. Logarithmic playback volume.
 - Fresh-from-reset WAV export, independent of playback cursor and volume.
@@ -140,11 +142,15 @@ with an official Qt SDK; see the [actual build results](https://github.com/itama
 ## First use
 
 **Add…** opens the native multi-file chooser; **Folder…** recursively imports
-modules. Double-click a playlist entry, drag the timeline to seek, and open
-**Mixer…** to choose chip/output settings. **Export WAV…** always starts from
-reset using that profile. Existing files are never overwritten; batch export
-chooses unused suffixed names. **List tools** reorders/loads/clears the playlist
-and exports it. Drop module files into the player to add them.
+modules. Double-click a playlist entry, click or drag the waveform to seek, and
+open **Mixer…** to choose chip/output settings. **File ▸ Export song to WAV…**
+always starts from reset using that profile; channel mutes and playback volume
+never apply to exports. Existing files are never overwritten; batch export
+chooses unused suffixed names. Type in the filter box to narrow the playlist,
+Ctrl/Shift+click to select several entries and drag them to reorder, or click
+a column title to sort. **List** and the right-click menu hold the remaining
+playlist tools. Drop module files into the player to add them. Click the
+elapsed time to show the remaining time.
 
 | Shortcut | Action |
 | --- | --- |
@@ -153,8 +159,14 @@ and exports it. Drop module files into the player to add them.
 | C | Pause/resume |
 | V | Stop |
 | Z / B | Previous / next |
+| ← / → | Seek back / forward five seconds |
+| R | Repeat: off, playlist, song |
+| S | Shuffle |
 | G | Mixer |
-| Delete | Remove selected entry |
+| Ctrl+F | Filter the playlist |
+| Ctrl+A | Select all shown entries |
+| Ctrl+↑ / Ctrl+↓ | Move selected entries |
+| Delete | Remove selected entries |
 
 Headless examples (PSG/trace options follow the output filename):
 

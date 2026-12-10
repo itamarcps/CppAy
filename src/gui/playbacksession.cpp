@@ -2,19 +2,24 @@
 #include <algorithm>
 #include <cmath>
 
-PlaybackSession::PlaybackSession(ay::StreamRenderer engine)
+PlaybackSession::PlaybackSession(ay::StreamRenderer engine, uint8_t voices)
     : song(engine.song()), profile(engine.profile()),
-      frames(engine.totalFrames()), voiceCount(engine.voiceCount()) {
+      frames(engine.totalFrames()), voiceCount(engine.voiceCount()),
+      muted(voices) {
   // ~40 ms is enough to begin output; later blocks are generated on demand.
-  ay::StreamRenderer origin(engine);
+  checkpoints.emplace(0, engine);
+  engine.setMuted(voices);
   auto first = std::make_shared<ay::AudioChunk>(engine.read(profile.rate / 25));
   queuedFrames = first->pcm.size() / 2;
   queue.push_back(first);
   history.push_back(first);
-  producer = std::thread(
-      [this, engine = std::move(engine), origin = std::move(origin)]() mutable {
-        run(std::move(engine), std::move(origin));
-      });
+  checkpoints.emplace(engine.position(), engine);
+  indexer = std::thread([this, origin = checkpoints.at(0)]() mutable {
+    index(std::move(origin));
+  });
+  producer = std::thread([this, engine = std::move(engine)]() mutable {
+    run(std::move(engine));
+  });
 }
 PlaybackSession::~PlaybackSession() {
   {
@@ -25,6 +30,31 @@ PlaybackSession::~PlaybackSession() {
   changed.notify_all();
   if (producer.joinable())
     producer.join();
+  if (indexer.joinable())
+    indexer.join();
+}
+bool PlaybackSession::halted() const {
+  std::lock_guard lock(mutex);
+  return stopping;
+}
+void PlaybackSession::index(ay::StreamRenderer engine) {
+  // Skipping keeps exact state without producing PCM, a few hundred times
+  // faster than real time; 64 states stay within the documented memory bound.
+  const uint64_t spacing =
+      std::max<uint64_t>(profile.rate / 2, frames / 62 + 1);
+  try {
+    for (uint64_t next = spacing; next < frames; next += spacing) {
+      while (engine.position() < next) {
+        if (halted())
+          return;
+        engine.skip(std::min<uint64_t>(16384, next - engine.position()));
+      }
+      std::lock_guard lock(checkpointMutex);
+      checkpoints.insert_or_assign(next, engine);
+    }
+  } catch (const std::exception &) {
+    // The producer meets the same error and reports it.
+  }
 }
 bool PlaybackSession::ready() const {
   std::lock_guard lock(mutex);
@@ -74,16 +104,14 @@ void PlaybackSession::seek(uint64_t frame) {
   failure.clear();
   changed.notify_all();
 }
-void PlaybackSession::run(ay::StreamRenderer engine,
-                          ay::StreamRenderer origin) {
-  // A small, bounded collection of complete chip/filter/decoder checkpoints
-  // makes backward seeks cheap while retaining exact state.
-  std::map<uint64_t, ay::StreamRenderer> checkpoints;
-  checkpoints.emplace(0, origin);
-  checkpoints.emplace(engine.position(), engine);
-  uint64_t nextCheckpoint = profile.rate;
+void PlaybackSession::mute(uint8_t voices) {
+  std::lock_guard lock(mutex);
+  muted = voices;
+}
+void PlaybackSession::run(ay::StreamRenderer engine) {
   while (true) {
     uint64_t desiredGeneration, target;
+    uint8_t voices;
     {
       std::unique_lock lock(mutex);
       changed.wait(lock, [&] {
@@ -95,15 +123,13 @@ void PlaybackSession::run(ay::StreamRenderer engine,
         return;
       desiredGeneration = generation;
       target = requestedFrame;
+      voices = muted;
     }
     try {
       if (desiredGeneration != activeGeneration) {
-        auto it = checkpoints.upper_bound(target);
-        if (it == checkpoints.begin())
-          engine = origin;
-        else {
-          --it;
-          engine = it->second;
+        {
+          std::lock_guard lock(checkpointMutex);
+          engine = std::prev(checkpoints.upper_bound(target))->second;
         }
         // A seek before the prebuffer requires the exact frame-zero state.
         if (engine.position() > target)
@@ -116,7 +142,14 @@ void PlaybackSession::run(ay::StreamRenderer engine,
             if (generation != desiredGeneration)
               break;
           }
-          engine.read(std::min<uint64_t>(4096, target - engine.position()));
+          {
+            // The indexer may have overtaken this catch-up meanwhile.
+            std::lock_guard lock(checkpointMutex);
+            auto it = std::prev(checkpoints.upper_bound(target));
+            if (it->first > engine.position())
+              engine = it->second;
+          }
+          engine.skip(std::min<uint64_t>(16384, target - engine.position()));
         }
         {
           std::lock_guard lock(mutex);
@@ -124,16 +157,11 @@ void PlaybackSession::run(ay::StreamRenderer engine,
             continue;
           activeGeneration = desiredGeneration;
         }
-        nextCheckpoint = engine.position() + profile.rate;
       }
+      // Checkpoints keep their own mask; the live one always wins.
+      engine.setMuted(voices);
       auto block =
           std::make_shared<ay::AudioChunk>(engine.read(profile.rate / 50));
-      if (engine.position() >= nextCheckpoint) {
-        checkpoints.insert_or_assign(engine.position(), engine);
-        nextCheckpoint = engine.position() + profile.rate;
-        while (checkpoints.size() > 64)
-          checkpoints.erase(std::next(checkpoints.begin()));
-      }
       std::lock_guard lock(mutex);
       if (generation != desiredGeneration)
         continue;
